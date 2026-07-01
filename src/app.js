@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
 const path = require('path');
+const mongoose = require('mongoose');
 
 // Middlewares
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
@@ -33,10 +34,32 @@ app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 // Rate Limiting
 app.use(generalLimiter);
 
-// Health Check route
-app.get('/health', (req, res) => {
-  res.status(200).json({ success: true, message: 'Server is healthy' });
-});
+// Health Check & Root (Main Entry) routes
+const checkHealth = (req, res) => {
+  const dbState = mongoose.connection.readyState;
+  let dbStatus = 'DOWN';
+  
+  if (dbState === 1) dbStatus = 'UP';
+  else if (dbState === 2) dbStatus = 'CONNECTING';
+  else if (dbState === 3) dbStatus = 'DISCONNECTING';
+
+  const isHealthy = dbState === 1;
+
+  res.status(isHealthy ? 200 : 503).json({
+    success: isHealthy,
+    status: isHealthy ? 'UP' : 'DEGRADED',
+    message: isHealthy ? 'Server is healthy and database is connected' : 'Database connection is degraded or disconnected',
+    timestamp: new Date(),
+    uptime: `${process.uptime().toFixed(2)}s`,
+    environment: process.env.NODE_ENV || 'development',
+    services: {
+      database: dbStatus
+    }
+  });
+};
+
+app.get('/', checkHealth);
+app.get('/health', checkHealth);
 
 // Routes
 app.use('/api/auth', authRoutes);
